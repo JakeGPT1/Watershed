@@ -2,7 +2,8 @@
 // Deliberately fail-soft: a submission must never be lost or errored because the
 // notification could not be sent. With no RESEND_API_KEY set this logs and returns.
 
-const NOTIFY_TO = process.env.NOTIFY_EMAIL ?? "Jake@WatershedGTM.com";
+// Lowercased: Resend matches the test-mode recipient against the account email case-sensitively.
+const NOTIFY_TO = (process.env.NOTIFY_EMAIL ?? "jake@watershedgtm.com").trim().toLowerCase();
 // Resend's shared sender works without domain setup, but only delivers to the address the
 // Resend account was created with. Set NOTIFY_FROM once watershedgtm.com is verified there.
 const NOTIFY_FROM = process.env.NOTIFY_FROM ?? "Watershed Intake <onboarding@resend.dev>";
