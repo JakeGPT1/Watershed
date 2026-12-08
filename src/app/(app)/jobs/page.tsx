@@ -1,16 +1,14 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { runMonitor, winOpportunity, dismissOpportunity, draftBlindEmail } from "./actions";
+import { runMonitor, winOpportunity, dismissOpportunity } from "./actions";
 import { icpScore } from "@/lib/gtm/icp";
-import { CopyButton } from "./_components/CopyButton";
-import { StripDraftParam } from "./_components/StripDraftParam";
 import { ErrorBanner } from "../_components/ErrorBanner";
 import { SubmitButton } from "../_components/SubmitButton";
 
 export default async function JobsPage(props: {
-  searchParams: Promise<{ error?: string; drafted?: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
-  const { error, drafted } = await props.searchParams;
+  const { error } = await props.searchParams;
   // Only surface opportunities posted within the last month (keeps the BD list fresh). A
   // posting with no date from its ATS is treated as live-now (the monitor only re-surfaces
   // currently-open roles), so it isn't hidden.
@@ -20,15 +18,7 @@ export default async function JobsPage(props: {
       isGtmOpportunity: true,
       OR: [{ postedAt: { gte: postedCutoff } }, { postedAt: null }],
     },
-    include: {
-      company: true,
-      matches: {
-        include: { candidate: true },
-        orderBy: { score: "desc" },
-        take: 3,
-      },
-      outreach: { orderBy: { createdAt: "desc" }, take: 1 },
-    },
+    include: { company: true },
   });
 
   // Top 3 best-fit BD opportunities for Watershed's ideal clientele (growth-stage GTM hirers).
@@ -50,7 +40,6 @@ export default async function JobsPage(props: {
     include: {
       company: true,
       project: { select: { id: true } },
-      _count: { select: { matches: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -58,7 +47,6 @@ export default async function JobsPage(props: {
   return (
     <div className="max-w-3xl">
       <ErrorBanner error={error} clearHref="/jobs" />
-      {drafted && <StripDraftParam />}
       <div className="mb-2 flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-stone-900">GTM Opportunities</h1>
         <div className="flex gap-2">
@@ -136,11 +124,6 @@ export default async function JobsPage(props: {
                       Win → Create Project
                     </button>
                   </form>
-                  <form action={draftBlindEmail.bind(null, job.id)}>
-                    <button className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs text-stone-600 hover:bg-stone-50">
-                      Draft Blind Email
-                    </button>
-                  </form>
                   <form action={dismissOpportunity.bind(null, job.id)}>
                     <button className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs text-stone-600 hover:bg-stone-50">
                       Dismiss
@@ -148,40 +131,6 @@ export default async function JobsPage(props: {
                   </form>
                 </div>
               </div>
-
-              {job.matches.length > 0 && (
-                <div className="mt-4 border-t border-stone-100 pt-3">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-stone-500">
-                    Matched candidates
-                  </p>
-                  <div className="space-y-1">
-                    {job.matches.map((m) => (
-                      <Link
-                        key={m.candidateId}
-                        href={`/candidates/${m.candidateId}`}
-                        className="block text-sm font-medium text-stone-900 hover:underline"
-                      >
-                        {m.candidate.name}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {drafted === job.id && job.outreach[0] && (
-                <div className="mt-4 border-t border-stone-100 pt-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-xs font-medium uppercase tracking-wide text-stone-500">
-                      Blind email draft
-                    </p>
-                    <CopyButton text={`${job.outreach[0].subject}\n\n${job.outreach[0].body}`} />
-                  </div>
-                  <div className="rounded-lg border border-stone-200 bg-stone-50 p-3">
-                    <p className="mb-1 text-sm font-medium text-stone-900">{job.outreach[0].subject}</p>
-                    <p className="whitespace-pre-wrap text-sm text-stone-700">{job.outreach[0].body}</p>
-                  </div>
-                </div>
-              )}
             </div>
           ))}
         </div>
@@ -204,7 +153,6 @@ export default async function JobsPage(props: {
               <tr>
                 <th className="px-4 py-3">Title</th>
                 <th className="px-4 py-3">Company</th>
-                <th className="px-4 py-3">Matches</th>
                 <th className="px-4 py-3">Project</th>
               </tr>
             </thead>
@@ -222,7 +170,6 @@ export default async function JobsPage(props: {
                     )}
                   </td>
                   <td className="px-4 py-3 text-stone-600">{job.company?.name ?? "—"}</td>
-                  <td className="px-4 py-3 text-stone-600">{job._count.matches}</td>
                   <td className="px-4 py-3">
                     {job.project ? (
                       <Link href={`/projects/${job.project.id}`} className="text-xs text-blue-700 hover:underline">

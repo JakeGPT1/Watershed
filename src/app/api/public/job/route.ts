@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { after } from "next/server";
-import { intakeJob, enrichWebsiteJob } from "@/lib/publicIntake";
+import { intakeJob } from "@/lib/publicIntake";
 import { notifyOwner, appUrl } from "@/lib/notify";
 import { corsHeaders, preflightResponse, isValidEmail } from "@/lib/publicCors";
 
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
       jdText,
     });
 
-    // Reply now; the email and the slow AI extraction run after the response is sent.
+    // Reply now; the notification email is sent after the response.
     after(async () => {
       await notifyOwner({
         subject: `New search request: ${companyName}${roleTitle ? ` — ${roleTitle}` : ""}`,
@@ -81,7 +81,6 @@ export async function POST(req: Request) {
           `Open in Watershed: ${appUrl(`/jobs/${jobId}`)}`,
         ],
       });
-      await enrichWebsiteJob(jobId, { roleTitle: roleTitle || undefined, jdText });
     });
 
     return json({ ok: true }, 200, origin);

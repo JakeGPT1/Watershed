@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { applyAiTags } from "@/lib/tags";
-import { recomputeCandidateEmbedding } from "@/lib/embedding";
 import type { Company } from "@prisma/client";
 
 /** Strip a common legal suffix and collapse whitespace for comparison purposes only —
@@ -112,8 +111,7 @@ export async function findOrCreateCompany(rawName: string): Promise<Company> {
 /**
  * Re-tag every candidate at `companyName` to match `stage`. Called when the owner sets/changes/
  * clears a company's funding stage. Matches candidates by NORMALIZED currentCompany (free-text
- * field, no FK), so typo variants still sync. Zero external API calls beyond the routine
- * embedding recompute (OpenAI embeddings — cheap — already run on every resume upload).
+ * field, no FK), so typo variants still sync. Zero external API calls.
  */
 export async function syncCandidateFundingTags(companyName: string, stage: string | null): Promise<number> {
   const key = companyKey(companyName);
@@ -129,7 +127,6 @@ export async function syncCandidateFundingTags(companyName: string, stage: strin
     if (stage && stage !== "unknown") {
       await applyAiTags(c.id, [{ label: stage, kind: "funding" }]);
     }
-    await recomputeCandidateEmbedding(c.id).catch(console.error);
   }
   return matched.length;
 }

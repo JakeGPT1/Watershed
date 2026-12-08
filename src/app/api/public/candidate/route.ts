@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { intakeCandidate, enrichWebsiteCandidate } from "@/lib/publicIntake";
+import { intakeCandidate } from "@/lib/publicIntake";
 import { notifyOwner, appUrl } from "@/lib/notify";
 import { corsHeaders, preflightResponse, isValidEmail } from "@/lib/publicCors";
 
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
       resumeFile,
     });
 
-    // Reply now; the email and the slow AI parse run after the response is sent.
+    // Reply now; the notification email is sent after the response.
     if (candidateId) {
       after(async () => {
         await notifyOwner({
@@ -82,7 +82,6 @@ export async function POST(req: Request) {
             `Open in Watershed: ${appUrl(`/candidates/${candidateId}`)}`,
           ],
         });
-        await enrichWebsiteCandidate(candidateId, resumeFile);
       });
     }
 

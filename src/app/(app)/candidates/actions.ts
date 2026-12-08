@@ -6,7 +6,6 @@ import { prisma } from "@/lib/prisma";
 import { requireOwner } from "@/lib/supabase/server";
 import { createAdminClient, RESUMES_BUCKET, TRANSCRIPTS_BUCKET } from "@/lib/supabase/admin";
 import { summarizeTranscript } from "@/lib/ai";
-import { recomputeCandidateEmbedding } from "@/lib/embedding";
 import { ingestResumeFile } from "@/lib/publicIntake";
 import { failTo } from "@/lib/formError";
 import { findOrCreateCompany } from "@/lib/companies";
@@ -138,7 +137,6 @@ export async function updateCandidate(candidateId: string, formData: FormData) {
     );
   }
 
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
   revalidatePath(`/candidates/${candidateId}`);
   redirect(`/candidates/${candidateId}`);
 }
@@ -166,7 +164,6 @@ export async function addNote(candidateId: string, formData: FormData) {
   if (!body) failTo(pagePath, "Note is empty");
 
   await prisma.note.create({ data: { candidateId, body } });
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
   revalidatePath(pagePath);
 }
 
@@ -177,7 +174,6 @@ export async function editNote(noteId: string, candidateId: string, formData: Fo
   if (!body) failTo(pagePath, "Note is empty");
 
   await prisma.note.update({ where: { id: noteId }, data: { body } });
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
   revalidatePath(pagePath);
 }
 
@@ -216,7 +212,6 @@ export async function addTranscript(candidateId: string, formData: FormData) {
   await prisma.transcript.create({
     data: { candidateId, rawText, summary: parsed.summary, fileUrl: path, fileName: file.name, callDate },
   });
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
   revalidatePath(pagePath);
 }
 
@@ -232,7 +227,6 @@ export async function addManualTag(candidateId: string, formData: FormData) {
     update: { source: "manual" }, // manual claim upgrades an ai link — manual tags are sacred
     create: { candidateId, tagId: tag.id, source: "manual" },
   });
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
   revalidatePath(`/candidates/${candidateId}`);
 }
 
@@ -241,7 +235,6 @@ export async function removeTag(candidateId: string, tagId: string) {
   await prisma.candidateTag.delete({
     where: { candidateId_tagId: { candidateId, tagId } },
   });
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
   revalidatePath(`/candidates/${candidateId}`);
 }
 

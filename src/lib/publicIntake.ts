@@ -1,8 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { createAdminClient, RESUMES_BUCKET } from "@/lib/supabase/admin";
-import { parseResume, extractJobFromJD } from "@/lib/ai";
+import { parseResume } from "@/lib/ai";
 import { applyAiTags } from "@/lib/tags";
-import { recomputeCandidateEmbedding, setJobEmbedding } from "@/lib/embedding";
 import { findOrCreateCompany } from "@/lib/companies";
 
 type ResumeFile = { buffer: Buffer; type: string; name: string };
@@ -28,7 +27,7 @@ export async function storeResumeFile(candidateId: string, file: ResumeFile): Pr
   return path;
 }
 
-/** Step 2 (slow — AI parse, company lookup, embedding): fill the profile from the resume. */
+/** Step 2 (slow — AI parse, company lookup): fill the profile from the resume. Owner uploads only. */
 export async function enrichCandidateFromResume(candidateId: string, file: ResumeFile): Promise<void> {
   const { isPdf } = resumeKind(file);
   const parsed = await parseResume(
@@ -62,11 +61,10 @@ export async function enrichCandidateFromResume(candidateId: string, file: Resum
     }
   }
 
-  await recomputeCandidateEmbedding(candidateId).catch(console.error);
 }
 
-// Shared core behind the owner's "Upload resume" action: store, then parse/tag/embed.
-// The public website form runs the same two steps but replies between them (see intakeCandidate).
+// Shared core behind the owner's "Upload resume" action: store, then AI-parse and tag.
+// The public website form only stores the file (see intakeCandidate) — no AI parsing.
 // Throws plain Errors; callers decide how to surface them.
 export async function ingestResumeFile(candidateId: string, file: ResumeFile): Promise<void> {
   await storeResumeFile(candidateId, file);
@@ -83,10 +81,8 @@ function cleanLinkedInUrl(raw: string): string | null {
 }
 
 /**
- * Public candidate intake, in two phases so the form can reply quickly:
- *  - intakeCandidate (awaited by the route): create the Candidate, store the resume, add the
- *    inbound note. Returns the new id, or null for a retried duplicate submission.
- *  - enrichWebsiteCandidate (run after the response): AI parse, company, embedding.
+ * Public candidate intake: create the Candidate from the form fields, store the resume, add
+ * the inbound note. No AI parsing. Returns the new id, or null for a retried duplicate.
  */
 export async function intakeCandidate(input: {
   name: string;
@@ -134,24 +130,9 @@ export async function intakeCandidate(input: {
   return candidate.id;
 }
 
-/** Background half of candidate intake. Never throws; a failed parse is flagged in a note. */
-export async function enrichWebsiteCandidate(candidateId: string, file: ResumeFile): Promise<void> {
-  try {
-    await enrichCandidateFromResume(candidateId, file);
-  } catch (e) {
-    console.error("enrichWebsiteCandidate: auto-parse failed", e);
-    await prisma.note
-      .create({
-        data: { candidateId, body: "Resume saved but auto-parse failed — open and re-run manually." },
-      })
-      .catch(console.error);
-  }
-}
-
 /**
- * Public client intake, same two-phase shape: intakeJob (awaited) upserts Company + Contact and
- * saves the Job with the raw description; enrichWebsiteJob (after the response) extracts the
- * structured requirements and sets the embedding. No candidate ranking happens here.
+ * Public client intake: upserts Company + Contact and saves the Job with the client's own
+ * role title and raw description. No AI extraction, no candidate ranking.
  */
 export async function intakeJob(input: {
   contactName: string;
@@ -183,26 +164,4 @@ export async function intakeJob(input: {
     },
   });
   return job.id;
-}
-
-/** Background half of client intake. Never throws; on failure the bare Job record stands. */
-export async function enrichWebsiteJob(
-  jobId: string,
-  input: { roleTitle?: string; jdText: string }
-): Promise<void> {
-  try {
-    const extract = await extractJobFromJD(input.jdText);
-    await prisma.job.update({
-      where: { id: jobId },
-      data: {
-        // Prefer the client-supplied role title (they know what they're hiring for); fall back
-        // to the AI-extracted title only when they didn't give one.
-        title: input.roleTitle?.trim() || extract.title,
-        requirements: extract.requirements,
-      },
-    });
-    if (extract.matchText) await setJobEmbedding(jobId, extract.matchText);
-  } catch (e) {
-    console.error("enrichWebsiteJob: extract/embedding failed, bare job record kept", e);
-  }
 }

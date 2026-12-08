@@ -1,6 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { embed } from "@/lib/embedding";
-import { matchCandidatesToJob } from "@/lib/matching";
 import { findOrCreateCompany } from "@/lib/companies";
 import { GTM_SEED_COMPANIES } from "./companies";
 import { discoverAts } from "./discover";
@@ -131,9 +129,6 @@ export async function runGtmMonitor(): Promise<MonitorRunResult> {
     }
     if (!best) continue;
 
-    const matchText = `${best.title}\n${best.department ?? ""}\n${best.description}`.slice(0, 24000);
-    const vector = JSON.stringify(await embed(matchText));
-
     let job;
     if (existing) {
       job = await prisma.job.update({
@@ -167,7 +162,6 @@ export async function runGtmMonitor(): Promise<MonitorRunResult> {
         },
       });
     }
-    await prisma.$executeRaw`update "Job" set embedding = ${vector}::vector where id = ${job.id}`;
 
     // Any GTM posting NOT chosen as the top pick for this run no longer counts as
     // the live opportunity for this company (only one opportunity per company at a time).
@@ -195,16 +189,6 @@ export async function runGtmMonitor(): Promise<MonitorRunResult> {
         await prisma.job.update({ where: { id: j.id }, data: { isGtmOpportunity: false } });
       }
     }
-  }
-
-  // Auto-match candidates against every current opportunity (not just those surfaced this
-  // run), so the displayed top-3 always have fresh matches. Ranking is pgvector-only/cost-free.
-  const liveOpps = await prisma.job.findMany({
-    where: { isGtmOpportunity: true },
-    select: { id: true },
-  });
-  for (const { id } of liveOpps) {
-    await matchCandidatesToJob(id);
   }
 
   return {
