@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { intakeCandidate } from "@/lib/publicIntake";
+import { intakeCandidate, enrichWebsiteCandidate } from "@/lib/publicIntake";
+import { notifyOwner, appUrl } from "@/lib/notify";
 import { corsHeaders, preflightResponse, isValidEmail } from "@/lib/publicCors";
 
 export const maxDuration = 60;
@@ -55,12 +57,34 @@ export async function POST(req: Request) {
     if (todayCount >= DAILY_LIMIT) return fail(429, "We're catching up on submissions — please try again tomorrow.");
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    await intakeCandidate({
+    const resumeFile = { buffer, type: file.type, name: file.name };
+    const candidateId = await intakeCandidate({
       name,
       email,
       linkedinUrl: linkedinUrl || undefined,
-      resumeFile: { buffer, type: file.type, name: file.name },
+      resumeFile,
     });
+
+    // Reply now; the email and the slow AI parse run after the response is sent.
+    if (candidateId) {
+      after(async () => {
+        await notifyOwner({
+          subject: `New candidate: ${name}`,
+          replyTo: email,
+          lines: [
+            "A candidate submitted the website form.",
+            "",
+            `Name: ${name}`,
+            `Email: ${email}`,
+            `LinkedIn: ${linkedinUrl || "(not provided)"}`,
+            `Resume: ${file.name}`,
+            "",
+            `Open in Watershed: ${appUrl(`/candidates/${candidateId}`)}`,
+          ],
+        });
+        await enrichWebsiteCandidate(candidateId, resumeFile);
+      });
+    }
 
     return json({ ok: true }, 200, origin);
   } catch (e) {

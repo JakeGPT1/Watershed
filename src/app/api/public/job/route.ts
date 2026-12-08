@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import { intakeJob } from "@/lib/publicIntake";
+import { after } from "next/server";
+import { intakeJob, enrichWebsiteJob } from "@/lib/publicIntake";
+import { notifyOwner, appUrl } from "@/lib/notify";
 import { corsHeaders, preflightResponse, isValidEmail } from "@/lib/publicCors";
 
 export const maxDuration = 60;
@@ -52,12 +54,34 @@ export async function POST(req: Request) {
     });
     if (todayCount >= DAILY_LIMIT) return fail(429, "We're catching up on submissions — please try again tomorrow.");
 
-    await intakeJob({
+    const jobId = await intakeJob({
       contactName,
       email,
       companyName,
       roleTitle: roleTitle || undefined,
       jdText,
+    });
+
+    // Reply now; the email and the slow AI extraction run after the response is sent.
+    after(async () => {
+      await notifyOwner({
+        subject: `New search request: ${companyName}${roleTitle ? ` — ${roleTitle}` : ""}`,
+        replyTo: email,
+        lines: [
+          "A client submitted the Start a Search form.",
+          "",
+          `Name: ${contactName}`,
+          `Email: ${email}`,
+          `Company: ${companyName}`,
+          `Role: ${roleTitle || "(not provided)"}`,
+          "",
+          "What they're looking for:",
+          jdText.length > 1500 ? `${jdText.slice(0, 1500)}…` : jdText,
+          "",
+          `Open in Watershed: ${appUrl(`/jobs/${jobId}`)}`,
+        ],
+      });
+      await enrichWebsiteJob(jobId, { roleTitle: roleTitle || undefined, jdText });
     });
 
     return json({ ok: true }, 200, origin);
